@@ -91,6 +91,7 @@ Con previsión FV de `11,91 kWh`, consumo diurno de `5,10 kWh`, `12,0 kWh` útil
 | `Error de previsión FV` | `sensor` (`kWh`) | Diferencia entre producción total de ayer y previsión congelada para ayer |
 | `Estado del modelo` | `sensor` (`enum`) | Estado del cálculo, pausa solar, *latch* y última acción de control |
 | `Cálculo listo` | `binary_sensor` | Indica si el cálculo actual es válido y utilizable |
+| `Potencia de carga insuficiente` | `binary_sensor` | Se activa (y crea notificación persistente) si la potencia configurada no alcanza el objetivo en la ventana de tarifa |
 | `Control real del inversor` | `switch` | Interruptor opt-in para habilitar escritura en Program 1 SOC (`OFF` por defecto) |
 
 ---

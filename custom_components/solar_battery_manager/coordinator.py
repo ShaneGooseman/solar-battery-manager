@@ -8,6 +8,7 @@ import logging
 import math
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfEnergy
 from homeassistant.core import HomeAssistant
@@ -188,6 +189,7 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self._latched_night_date: str | None = None
         self._action_history: list[dict[str, Any]] = []
         self._last_audit_error_key: str | None = None
+        self._last_insufficient_power_warning: str | None = None
 
         # Daily Recorder cache to avoid querying SQL every 5 minutes
         self._history_cache_key: tuple[Any, ...] | None = None
@@ -396,6 +398,30 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
         except (TypeError, ValueError) as err:
             _LOGGER.warning("Ignoring corrupted frozen snapshot for %s: %s", target_night_date, err)
             return None
+
+    def _sync_insufficient_power_notification(
+        self, charge_plan: ChargeSchedulePlan
+    ) -> None:
+        """Create or dismiss a persistent notification when charge power is insufficient."""
+        notification_id = f"{DOMAIN}_insufficient_charge_power_{self.entry.entry_id}"
+        if (
+            charge_plan.is_valid
+            and charge_plan.can_reach_target_in_window is False
+            and charge_plan.warning_message
+        ):
+            if self._last_insufficient_power_warning != charge_plan.warning_message:
+                persistent_notification.async_create(
+                    self.hass,
+                    charge_plan.warning_message,
+                    title="Solar Battery Manager: Insufficient charging power",
+                    notification_id=notification_id,
+                )
+                self._last_insufficient_power_warning = charge_plan.warning_message
+            return
+
+        if self._last_insufficient_power_warning is not None:
+            persistent_notification.async_dismiss(self.hass, notification_id)
+            self._last_insufficient_power_warning = None
 
     def _get_deye_controller(self, entity_id: str) -> DeyeProgramSocController:
         """Reuse a single DeyeProgramSocController instance per configured entity."""
@@ -816,7 +842,10 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
                 window_end_at=charge_plan.window_end_at,
                 can_reach_target_in_window=charge_plan.can_reach_target_in_window,
                 should_charge_now=False,
+                window_duration_minutes=charge_plan.window_duration_minutes,
             )
+
+        self._sync_insufficient_power_notification(charge_plan)
 
         # Anti-chattering latch: once charging starts in this tariff window, hold target SOC
         night_key = schedule_state.target_night_date.isoformat()

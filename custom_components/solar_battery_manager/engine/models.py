@@ -187,6 +187,9 @@ class ChargeSchedulePlan:
     window_end_at: datetime | None
     can_reach_target_in_window: bool | None
     should_charge_now: bool
+    window_duration_minutes: int | None = None
+    max_reachable_soc_pct: float | None = None
+    warning_message: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

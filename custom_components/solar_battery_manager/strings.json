@@ -139,6 +139,9 @@
     "binary_sensor": {
       "calculation_ready": {
         "name": "Calculation ready"
+      },
+      "insufficient_charge_power": {
+        "name": "Insufficient charging power"
       }
     },
     "switch": {

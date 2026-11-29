@@ -54,6 +54,9 @@ class TestChargePlan(unittest.TestCase):
         self.assertTrue(plan.is_valid)
         self.assertAlmostEqual(plan.charging_power_kw or 0.0, 1.28)
         self.assertEqual(plan.estimated_duration_minutes, 128)
+        self.assertEqual(plan.window_duration_minutes, 480)
+        self.assertEqual(plan.max_reachable_soc_pct, 60.0)
+        self.assertIsNone(plan.warning_message)
         self.assertEqual(plan.recommended_start_at, datetime(2026, 11, 26, 5, 52, tzinfo=tz))
         self.assertTrue(plan.can_reach_target_in_window)
         self.assertFalse(plan.should_charge_now)
@@ -102,8 +105,48 @@ class TestChargePlan(unittest.TestCase):
         )
         self.assertTrue(plan.is_valid)
         self.assertFalse(plan.can_reach_target_in_window)
+        self.assertEqual(plan.window_duration_minutes, 480)
+        self.assertIsNotNone(plan.max_reachable_soc_pct)
+        self.assertLess(plan.max_reachable_soc_pct or 100.0, 100.0)
+        self.assertIsNotNone(plan.warning_message)
+        self.assertIn("insufficient", (plan.warning_message or "").lower())
+        self.assertIn("Warning:", plan.reason)
         self.assertEqual(plan.recommended_start_at, datetime(2026, 11, 26, 0, 0, tzinfo=tz))
         self.assertTrue(plan.should_charge_now)
+
+    def test_exact_window_boundary_is_reachable_without_warning(self) -> None:
+        tz = ZoneInfo("Europe/Madrid")
+        # 2-hour window (120 min), 15 min buffer -> 105 min available = 1.75 h
+        schedule_cfg = TariffScheduleConfig(
+            tariff_start=time(0, 0),
+            tariff_end=time(2, 0),
+        )
+        now = datetime(2026, 11, 26, 0, 0, tzinfo=tz)
+        sched_state = evaluate_schedule(now, schedule_cfg)
+        cfg = BatteryConfig(usable_battery_kwh=10.0, charge_efficiency=1.0, safety_margin_soc=0.0)
+        # pv = 0 -> target = 100%, current = 50% -> delta = 5.0 kWh
+        # At 56 A * 51.2 V = 2.8672 kW -> 5.0 / 2.8672 * 60 = 104.63 -> ceil 105 + 15 = 120 min
+        res = calculate_target_soc(
+            pv_forecast_kwh=0.0,
+            load_samples=_history(4.0),
+            config=cfg,
+            current_soc_pct=50.0,
+            target_night_date=sched_state.target_night_date,
+        )
+        plan = plan_charge_window(
+            result=res,
+            schedule_state=sched_state,
+            schedule_config=schedule_cfg,
+            charging_current_a=56.0,
+            nominal_voltage_v=51.2,
+            buffer_minutes=15,
+        )
+        self.assertTrue(plan.is_valid)
+        self.assertEqual(plan.estimated_duration_minutes, 120)
+        self.assertEqual(plan.window_duration_minutes, 120)
+        self.assertTrue(plan.can_reach_target_in_window)
+        self.assertIsNone(plan.warning_message)
+        self.assertEqual(plan.recommended_start_at, datetime(2026, 11, 26, 0, 0, tzinfo=tz))
 
     def test_already_at_target_soc_needs_zero_minutes(self) -> None:
         tz = ZoneInfo("Europe/Madrid")

@@ -225,6 +225,9 @@ def plan_charge_window(
     )
     window_start_at = datetime.combine(start_date, schedule_config.tariff_start, tzinfo=tz)
     window_end_at = datetime.combine(end_date, schedule_config.tariff_end, tzinfo=tz)
+    window_duration_minutes = max(
+        0, int(round((window_end_at - window_start_at).total_seconds() / 60.0))
+    )
 
     if (
         not result.is_valid
@@ -297,6 +300,9 @@ def plan_charge_window(
             window_end_at=window_end_at,
             can_reach_target_in_window=True,
             should_charge_now=False,
+            window_duration_minutes=window_duration_minutes,
+            max_reachable_soc_pct=float(result.target_soc_pct),
+            warning_message=None,
         )
 
     net_energy_kwh = (delta_soc / 100.0) * result.config_snapshot.usable_battery_kwh
@@ -314,12 +320,27 @@ def plan_charge_window(
         and now_local < window_end_at
     )
 
+    available_charge_minutes = max(0, window_duration_minutes - int(buffer_minutes))
+    max_energy_kwh = charging_power_kw * (available_charge_minutes / 60.0)
+    max_delta_soc = (max_energy_kwh / result.config_snapshot.usable_battery_kwh) * 100.0
+    max_reachable_soc_pct = min(
+        float(result.target_soc_pct),
+        round(float(result.current_soc_pct) + max_delta_soc, 1),
+    )
+
     reason = (
         f"Need {total_minutes} min at {charging_power_kw:.2f} kW "
         f"({charging_current_a:.0f} A @ {nominal_voltage_v:.1f} V)."
     )
+    warning_message: str | None = None
     if not can_reach:
         reason += " Warning: required duration exceeds tariff window."
+        warning_message = (
+            f"Charging power ({charging_power_kw:.2f} kW / {charging_current_a:.0f} A) is "
+            f"insufficient to reach {result.target_soc_pct}% SOC within the tariff window "
+            f"({total_minutes} min needed vs {window_duration_minutes} min available; "
+            f"estimated max ~{max_reachable_soc_pct:.0f}%)."
+        )
 
     return ChargeSchedulePlan(
         is_valid=True,
@@ -333,6 +354,9 @@ def plan_charge_window(
         window_end_at=window_end_at,
         can_reach_target_in_window=can_reach,
         should_charge_now=should_charge_now,
+        window_duration_minutes=window_duration_minutes,
+        max_reachable_soc_pct=max_reachable_soc_pct,
+        warning_message=warning_message,
     )
 
 

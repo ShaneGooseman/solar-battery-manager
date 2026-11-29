@@ -2,6 +2,11 @@
 
 Todos los cambios relevantes de **Solar Battery Manager** se documentan en este archivo.
 
+## [0.2.11] — 2026-11-29
+- **Advertencia de potencia de carga insuficiente**: calcula en `ChargeSchedulePlan` la duración disponible de la ventana tarifaria (`window_duration_minutes`), el SOC máximo estimado alcanzable (`max_reachable_soc_pct`) y el mensaje de advertencia (`warning_message`) cuando la potencia configurada no alcanza el objetivo.
+- **Notificación persistente y sensor de problema**: emite y limpia automáticamente una notificación persistente en Home Assistant desde el coordinador y añade el `binary_sensor` diagnóstico `Potencia de carga insuficiente` (`insufficient_charge_power`), además de exponer los nuevos atributos en `Hora de inicio de carga recomendada`.
+- **Pruebas y documentación**: añade pruebas unitarias de límite exacto y advertencia en `test_charge_plan.py` y actualiza `README.md`.
+
 ## [0.2.8] — 2026-11-28
 - Asocia las entradas del **Logbook** de control real al `entity_id` del interruptor `Control real del inversor`, de modo que los cambios automáticos del SOC aparecen directamente en la tarjeta **Actividad** del dispositivo.
 - Renombra la etiqueta de `battery_nominal_voltage` en la interfaz a **Voltaje de carga de la batería (V)** / **Battery charging voltage (V)** con descripción aclaratoria (manteniendo compatibilidad con configuraciones existentes).

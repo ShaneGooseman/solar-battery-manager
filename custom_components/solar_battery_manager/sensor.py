@@ -84,10 +84,13 @@ def _charge_plan_attrs(data: CoordinatorData) -> dict[str, Any]:
             round(plan.charging_power_kw, 2) if plan.charging_power_kw is not None else None
         ),
         "estimated_duration_minutes": plan.estimated_duration_minutes,
+        "window_duration_minutes": plan.window_duration_minutes,
+        "max_reachable_soc_pct": plan.max_reachable_soc_pct,
         "can_reach_target_in_window": plan.can_reach_target_in_window,
         "should_charge_now": plan.should_charge_now,
         "window_start_at": plan.window_start_at.isoformat() if plan.window_start_at else None,
         "window_end_at": plan.window_end_at.isoformat() if plan.window_end_at else None,
+        "warning_message": plan.warning_message,
         "reason": plan.reason,
     }
 

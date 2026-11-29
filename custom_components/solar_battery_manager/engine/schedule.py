@@ -99,3 +99,33 @@ def evaluate_schedule(
         is_freeze_active=is_freeze_active,
         target_night_date=target_night_date,
     )
+
+
+def can_pause_solar_window(
+    *,
+    sun_ok: bool,
+    solar_start: time | None,
+    solar_end: time | None,
+    schedule_state: ScheduleState,
+    has_previous_data: bool,
+    previous_result_valid: bool,
+    last_action_name: str | None,
+    simulation_mode_matches: bool,
+) -> bool:
+    """Return True only when daytime solar pause is safe without hiding invalid startup state."""
+    if (
+        not sun_ok
+        or solar_start is None
+        or solar_end is None
+        or schedule_state.in_tariff_window
+        or schedule_state.is_freeze_active
+        or not has_previous_data
+        or not previous_result_valid
+        or not simulation_mode_matches
+    ):
+        return False
+
+    if last_action_name not in ("restore_idle_soc", "simulate_idle_soc"):
+        return False
+
+    return is_within_solar_window(schedule_state.now_local, solar_start, solar_end)

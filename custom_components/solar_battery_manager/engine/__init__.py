@@ -20,7 +20,7 @@ from .models import (
     ScheduleState,
     TariffScheduleConfig,
 )
-from .schedule import evaluate_schedule, is_within_solar_window
+from .schedule import can_pause_solar_window, evaluate_schedule, is_within_solar_window
 
 __all__ = [
     "BatteryConfig",
@@ -35,6 +35,7 @@ __all__ = [
     "TariffScheduleConfig",
     "calculate_forecast_error",
     "calculate_target_soc",
+    "can_pause_solar_window",
     "check_state_freshness",
     "decide_program_soc_action",
     "estimate_daytime_load",

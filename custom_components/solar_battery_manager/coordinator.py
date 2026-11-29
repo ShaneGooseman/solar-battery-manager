@@ -11,8 +11,9 @@ from typing import Any
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfEnergy
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import EventStateChangedData, async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -87,7 +88,7 @@ from .engine.models import (
     ScheduleState,
     TariffScheduleConfig,
 )
-from .engine.schedule import evaluate_schedule, is_within_solar_window
+from .engine.schedule import can_pause_solar_window, evaluate_schedule
 from .history import async_fetch_daytime_load_history, resolve_solar_window_from_sun
 
 _LOGGER = logging.getLogger(__name__)
@@ -190,6 +191,7 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self._action_history: list[dict[str, Any]] = []
         self._last_audit_error_key: str | None = None
         self._last_insufficient_power_warning: str | None = None
+        self._unsub_recovery: CALLBACK_TYPE | None = None
 
         # Daily Recorder cache to avoid querying SQL every 5 minutes
         self._history_cache_key: tuple[Any, ...] | None = None
@@ -423,6 +425,47 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
             persistent_notification.async_dismiss(self.hass, notification_id)
             self._last_insufficient_power_warning = None
 
+    @callback
+    def async_cleanup(self) -> None:
+        """Unsubscribe any pending source-entity recovery listener."""
+        if self._unsub_recovery is not None:
+            self._unsub_recovery()
+            self._unsub_recovery = None
+
+    @callback
+    def _handle_source_entity_recovered(self, event: Event[EventStateChangedData]) -> None:
+        """Trigger an immediate refresh when a missing/unavailable source entity recovers."""
+        new_state = event.data.get("new_state")
+        if new_state is None or new_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
+            return
+        self.async_cleanup()
+        self.hass.async_create_task(self.async_request_refresh())
+
+    def _sync_source_recovery_listener(self, is_valid: bool) -> None:
+        """Listen once for source entity recovery whenever calculation is invalid."""
+        if is_valid:
+            self.async_cleanup()
+            return
+        if self._unsub_recovery is not None:
+            return
+        entity_ids = [
+            str(eid)
+            for eid in (
+                self._cfg(CONF_PV_FORECAST_ENTITY),
+                self._cfg(CONF_LOAD_ENERGY_ENTITY),
+                self._cfg(CONF_BATTERY_SOC_ENTITY),
+                self._cfg(CONF_SUN_ENTITY, DEFAULT_SUN_ENTITY),
+                self._cfg(CONF_GRID_CHARGE_CURRENT_ENTITY),
+            )
+            if eid
+        ]
+        if entity_ids:
+            self._unsub_recovery = async_track_state_change_event(
+                self.hass,
+                entity_ids,
+                self._handle_source_entity_recovered,
+            )
+
     def _get_deye_controller(self, entity_id: str) -> DeyeProgramSocController:
         """Reuse a single DeyeProgramSocController instance per configured entity."""
         if self._deye_controller is None or self._deye_controller_entity != entity_id:
@@ -611,18 +654,27 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
             await self._async_save_storage()
 
         # Pause heavy Recorder queries and SOC recalculation during daytime solar hours
-        # once initial data is available and night idle SOC has been restored.
-        if (
-            sun_err is None
-            and solar_start is not None
-            and solar_end is not None
-            and not schedule_state.in_tariff_window
-            and not schedule_state.is_freeze_active
-            and is_within_solar_window(schedule_state.now_local, solar_start, solar_end)
-            and self.data is not None
-            and self.data.last_action is not None
-            and self.data.last_action.action in ("restore_idle_soc", "simulate_idle_soc")
-            and self.data.simulation_mode == (not self._real_control_enabled)
+        # only once a valid calculation exists and night idle SOC has been restored.
+        if can_pause_solar_window(
+            sun_ok=sun_err is None,
+            solar_start=solar_start,
+            solar_end=solar_end,
+            schedule_state=schedule_state,
+            has_previous_data=self.data is not None,
+            previous_result_valid=bool(
+                self.data
+                and self.data.effective_result.is_valid
+                and self.data.live_result.is_valid
+            ),
+            last_action_name=(
+                self.data.last_action.action
+                if self.data is not None and self.data.last_action is not None
+                else None
+            ),
+            simulation_mode_matches=(
+                self.data is not None
+                and self.data.simulation_mode == (not self._real_control_enabled)
+            ),
         ):
             return CoordinatorData(
                 live_result=self.data.live_result,
@@ -846,6 +898,7 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
             )
 
         self._sync_insufficient_power_notification(charge_plan)
+        self._sync_source_recovery_listener(effective_result.is_valid)
 
         # Anti-chattering latch: once charging starts in this tariff window, hold target SOC
         night_key = schedule_state.target_night_date.isoformat()

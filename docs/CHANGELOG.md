@@ -2,6 +2,10 @@
 
 Todos los cambios relevantes de **Solar Battery Manager** se documentan en este archivo.
 
+## [0.2.12] — 2026-11-29
+- **Recuperación tras arranque de Home Assistant**: evita que la pausa de ventana solar congele durante todo el día un cálculo inválido producido al reiniciar HA antes de que carguen otras integraciones (p. ej. Solarman).
+- **Refresco automático al iniciar y al recuperar entidades**: registra un refresco único al recibir `EVENT_HOMEASSISTANT_STARTED` si HA aún está arrancando y escucha una transición válida de las entidades fuente cuando el cálculo es inválido para recuperarse al instante.
+
 ## [0.2.11] — 2026-11-29
 - **Advertencia de potencia de carga insuficiente**: calcula en `ChargeSchedulePlan` la duración disponible de la ventana tarifaria (`window_duration_minutes`), el SOC máximo estimado alcanzable (`max_reachable_soc_pct`) y el mensaje de advertencia (`warning_message`) cuando la potencia configurada no alcanza el objetivo.
 - **Notificación persistente y sensor de problema**: emite y limpia automáticamente una notificación persistente en Home Assistant desde el coordinador y añade el `binary_sensor` diagnóstico `Potencia de carga insuficiente` (`insufficient_charge_power`), además de exponer los nuevos atributos en `Hora de inicio de carga recomendada`.

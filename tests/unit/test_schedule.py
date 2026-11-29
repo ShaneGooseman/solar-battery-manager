@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from custom_components.solar_battery_manager.engine import (
     TariffScheduleConfig,
+    can_pause_solar_window,
     evaluate_schedule,
     is_within_solar_window,
 )
@@ -79,6 +80,35 @@ class TestSchedule(unittest.TestCase):
         self.assertEqual(state.now_local.hour, 0)
         self.assertEqual(state.target_night_date, date(2026, 11, 26))
 
+    def test_solar_pause_blocked_when_previous_result_invalid(self) -> None:
+        tz = ZoneInfo("Europe/Madrid")
+        schedule = TariffScheduleConfig()
+        state = evaluate_schedule(datetime(2026, 11, 25, 12, 0, tzinfo=tz), schedule)
+        self.assertFalse(
+            can_pause_solar_window(
+                sun_ok=True,
+                solar_start=time(8, 0),
+                solar_end=time(18, 0),
+                schedule_state=state,
+                has_previous_data=True,
+                previous_result_valid=False,
+                last_action_name="simulate_idle_soc",
+                simulation_mode_matches=True,
+            )
+        )
+        self.assertTrue(
+            can_pause_solar_window(
+                sun_ok=True,
+                solar_start=time(8, 0),
+                solar_end=time(18, 0),
+                schedule_state=state,
+                has_previous_data=True,
+                previous_result_valid=True,
+                last_action_name="simulate_idle_soc",
+                simulation_mode_matches=True,
+            )
+        )
+
     def test_naive_datetime_rejected(self) -> None:
         schedule = TariffScheduleConfig()
         with self.assertRaises(ValueError):
@@ -105,6 +135,35 @@ class TestSchedule(unittest.TestCase):
         self.assertTrue(state.in_tariff_window)
         self.assertEqual(state.now_local.hour, 0)
         self.assertEqual(state.target_night_date, date(2026, 11, 26))
+
+    def test_solar_pause_blocked_when_previous_result_invalid(self) -> None:
+        tz = ZoneInfo("Europe/Madrid")
+        schedule = TariffScheduleConfig()
+        state = evaluate_schedule(datetime(2026, 11, 25, 12, 0, tzinfo=tz), schedule)
+        self.assertFalse(
+            can_pause_solar_window(
+                sun_ok=True,
+                solar_start=time(8, 0),
+                solar_end=time(18, 0),
+                schedule_state=state,
+                has_previous_data=True,
+                previous_result_valid=False,
+                last_action_name="simulate_idle_soc",
+                simulation_mode_matches=True,
+            )
+        )
+        self.assertTrue(
+            can_pause_solar_window(
+                sun_ok=True,
+                solar_start=time(8, 0),
+                solar_end=time(18, 0),
+                schedule_state=state,
+                has_previous_data=True,
+                previous_result_valid=True,
+                last_action_name="simulate_idle_soc",
+                simulation_mode_matches=True,
+            )
+        )
 
 
 if __name__ == "__main__":

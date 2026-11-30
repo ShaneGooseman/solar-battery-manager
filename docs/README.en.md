@@ -19,7 +19,7 @@ Custom integration for **Home Assistant Core (2026.11+)** that estimates tomorro
 3. **Pre-midnight freeze (`23:55`)**:
    - Freezes and persists the **target SOC** in Home Assistant storage so midnight sensor resets or HA restarts do not alter the overnight plan.
 4. **Off-peak grid window (`00:00–08:00`)**:
-   - **Before recommended start time**: keeps **night idle SOC** (`20%`), allowing normal battery discharge at night.
+   - **Before recommended start time**: keeps **night idle SOC** (`20%`), allowing normal battery discharge at night. If the battery reaches or drops below that floor inside the window and the calculated **target SOC** is higher, it immediately starts charging to the target SOC (and latches) to avoid repeated micro-cycling around the inverter's idle hysteresis.
    - **Once recommended start time is reached** (based on max grid charging current): writes **target SOC** and **latches** until `08:00` to prevent chattering if actual charge power differs.
    - **At `08:00`**: restores night idle SOC (`20%`).
 

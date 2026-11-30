@@ -43,7 +43,7 @@ Esta guía explica paso a paso todos los parámetros de configuración de **Sola
 ![Parámetros de carga](images/04-parametros-carga.png)
 
 - **SOC máximo operativo (%)**: tope superior para el SOC objetivo (normalmente `100 %`).
-- **SOC mínimo de reposo nocturno (%)**: porcentaje que se mantiene en `Program 1 SOC` fuera de la ventana económica y durante la noche **antes** de que llegue la hora recomendada de inicio de carga (p. ej. `20 %`), permitiendo que la vivienda descargue la batería normalmente. Debe estar entre el SOC mínimo y el máximo operativo.
+- **SOC mínimo de reposo nocturno (%)**: porcentaje que se mantiene en `Program 1 SOC` fuera de la ventana económica y durante la noche **antes** de que llegue la hora recomendada de inicio de carga (p. ej. `20 %`), permitiendo que la vivienda descargue la batería normalmente. Si dentro de la ventana económica la batería alcanza ese mínimo y el SOC objetivo es mayor, la integración inicia ya la carga al objetivo para evitar que oscile en ese punto. Debe estar entre el SOC mínimo y el máximo operativo.
 - **Voltaje de carga de la batería (V)**: voltaje real al que trabaja tu batería mientras carga desde red (p. ej. `53 V` en baterías LiFePO4 de 16 celdas). Se multiplica por los amperios configurados para estimar la potencia real de carga (`kW`) y calcular la hora de inicio.
 - **Margen de tiempo de carga (minutos)**: colchón adicional de tiempo (p. ej. `15 min`) que adelanta el inicio de carga para compensar la ralentización en la fase final de carga.
 

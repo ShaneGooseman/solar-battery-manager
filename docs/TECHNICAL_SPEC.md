@@ -49,8 +49,8 @@ La integración (compatible con **Home Assistant Core 2026.11+**) realiza el sig
   - `ReadOnlySimulationController`: activo cuando `real_control` está en `OFF`.
   - `DeyeProgramSocController`: activo solo cuando `real_control` está en `ON` y `deye_program_soc_entity` está configurada.
 - Comportamiento seguro:
-  - Mantiene `night_idle_soc` (`20 %`) fuera de `00:00–08:00` y dentro de la ventana antes de `recommended_start_at`.
-  - Escribe `target_soc_pct` en `number.inversordeye_program_1_soc` cuando `should_charge_now = True`, queda enclavado (*latch*) hasta el fin de la ventana y verifica la lectura (polling hasta 5 s × 2 intentos).
+  - Mantiene `night_idle_soc` (`20 %`) fuera de `00:00–08:00` y dentro de la ventana antes de `recommended_start_at` mientras `current_soc_pct > night_idle_soc` (o cuando `target_soc_pct <= night_idle_soc`).
+  - Escribe `target_soc_pct` en `number.inversordeye_program_1_soc` cuando `should_charge_now = True` o cuando dentro de la ventana se alcanza `current_soc_pct <= night_idle_soc` con `target_soc_pct > night_idle_soc` (`should_start_charge_at_idle_soc`), queda enclavado (*latch*) hasta el fin de la ventana y verifica la lectura (polling hasta 5 s × 2 intentos).
   - Al desactivar el switch manualmente, desactiva y persiste `False` primero y restaura `night_idle_soc` (`20 %`) en `try/except`.
   - Aislamiento de fallos: errores del `recorder` o del servicio de escritura se capturan sin tumbar el coordinador ni el switch.
   - Auditoría: persiste en `Store` las últimas 20 acciones reales (`action_history`) y emite entrada en `Logbook` (`after_dependencies: ["logbook"]`) solo cuando cambia el estado aplicado o ocurre un error.

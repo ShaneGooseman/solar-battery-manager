@@ -43,7 +43,7 @@ This step-by-step guide explains every configuration option of **Solar Battery M
 ![Charge parameters](images/04-parametros-carga.png)
 
 - **Maximum operational SOC (%)**: upper calculation bound (typically `100%`).
-- **Night idle SOC (%)**: SOC kept in `Program 1 SOC` outside the off-peak window and overnight **before** the recommended charge start time (e.g. `20%`), allowing normal battery discharge. Must lie between minimum and maximum operational SOC.
+- **Night idle SOC (%)**: SOC kept in `Program 1 SOC` outside the off-peak window and overnight **before** the recommended charge start time (e.g. `20%`), allowing normal battery discharge. If the battery reaches this floor inside the off-peak window and the target SOC is higher, charging starts immediately to avoid idle hysteresis oscillation. Must lie between minimum and maximum operational SOC.
 - **Battery charging voltage (V)**: real battery voltage while charging from the grid (e.g. `53 V` on 16S LiFePO4 packs). Combined with charging current (`A`) to estimate charging power (`kW`) and start time.
 - **Charge time safety buffer (minutes)**: extra lead time (e.g. `15 min`) to account for slower charging near high SOC.
 

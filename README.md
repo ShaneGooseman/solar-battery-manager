@@ -19,7 +19,7 @@ Integración personalizada para **Home Assistant Core (2026.11+)** que estima cu
 3. **Congelación pre-medianoche (`23:55`)**:
    - Congela y guarda en almacenamiento persistente el **SOC objetivo a las 08:00** para que los reinicios diarios de sensores a medianoche o un reinicio de Home Assistant no alteren el plan de esa noche.
 4. **Ventana económica nocturna (`00:00–08:00`)**:
-   - **Antes de la hora recomendada de inicio**: mantiene el **SOC mínimo de reposo nocturno** (`20 %`), permitiendo que la vivienda descargue la batería durante la noche.
+   - **Antes de la hora recomendada de inicio**: mantiene el **SOC mínimo de reposo nocturno** (`20 %`), permitiendo que la vivienda descargue la batería durante la noche. Si la batería alcanza o baja de ese mínimo dentro de la ventana y el **SOC objetivo** calculado es superior, inicia inmediatamente la carga al SOC objetivo (activando el *latch*) para evitar microciclos repetidos entre el mínimo y su histéresis.
    - **Al llegar la hora recomendada** (calculada según el amperaje máximo de carga): aplica el **SOC objetivo** y queda **enclavada (*latch*)** hasta las `08:00` para evitar cortes u oscilaciones si la potencia real varía.
    - **A las `08:00`**: restaura el SOC de reposo (`20 %`).
 

@@ -2,6 +2,9 @@
 
 Todos los cambios relevantes de **Solar Battery Manager** se documentan en este archivo.
 
+## [0.2.13] — 2026-11-30
+- **Evitar oscilación en el mínimo nocturno (`night_idle_soc`)**: dentro de la ventana económica, si la batería alcanza o baja de `night_idle_soc` y el `target_soc_pct` calculado es superior, inicia inmediatamente la carga al `target_soc_pct` y activa el *latch* nocturno hasta el final de la ventana, evitando microciclos repetidos entre el mínimo y su histéresis antes de la hora recomendada de inicio.
+
 ## [0.2.12] — 2026-11-29
 - **Recuperación tras arranque de Home Assistant**: evita que la pausa de ventana solar congele durante todo el día un cálculo inválido producido al reiniciar HA antes de que carguen otras integraciones (p. ej. Solarman).
 - **Refresco automático al iniciar y al recuperar entidades**: registra un refresco único al recibir `EVENT_HOMEASSISTANT_STARTED` si HA aún está arrancando y escucha una transición válida de las entidades fuente cuando el cálculo es inválido para recuperarse al instante.

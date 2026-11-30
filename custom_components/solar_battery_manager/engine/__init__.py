@@ -6,6 +6,7 @@ from .calculator import (
     check_state_freshness,
     decide_program_soc_action,
     plan_charge_window,
+    should_start_charge_at_idle_soc,
 )
 from .estimator import estimate_daytime_load
 from .models import (
@@ -42,4 +43,5 @@ __all__ = [
     "evaluate_schedule",
     "is_within_solar_window",
     "plan_charge_window",
+    "should_start_charge_at_idle_soc",
 ]

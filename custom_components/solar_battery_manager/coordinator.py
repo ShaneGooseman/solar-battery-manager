@@ -76,6 +76,7 @@ from .engine.calculator import (
     check_state_freshness,
     decide_program_soc_action,
     plan_charge_window,
+    should_start_charge_at_idle_soc,
 )
 from .engine.models import (
     BatteryConfig,
@@ -900,13 +901,21 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self._sync_insufficient_power_notification(charge_plan)
         self._sync_source_recovery_listener(effective_result.is_valid)
 
-        # Anti-chattering latch: once charging starts in this tariff window, hold target SOC
+        night_idle_soc = float(self._cfg(CONF_NIGHT_IDLE_SOC, DEFAULT_NIGHT_IDLE_SOC))
+        # Anti-chattering latch: once charging starts in this tariff window (at
+        # recommended_start_at or because battery reached night_idle_soc), hold target SOC.
         night_key = schedule_state.target_night_date.isoformat()
+        idle_floor_triggered = should_start_charge_at_idle_soc(
+            result=effective_result,
+            schedule_state=schedule_state,
+            charge_plan=charge_plan,
+            night_idle_soc=night_idle_soc,
+        )
         if (
             schedule_state.in_tariff_window
             and effective_result.is_valid
             and charge_plan.is_valid
-            and charge_plan.should_charge_now
+            and (charge_plan.should_charge_now or idle_floor_triggered)
             and self._latched_night_date != night_key
         ):
             self._latched_night_date = night_key
@@ -917,7 +926,6 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
             and self._latched_night_date == night_key
         )
 
-        night_idle_soc = float(self._cfg(CONF_NIGHT_IDLE_SOC, DEFAULT_NIGHT_IDLE_SOC))
         controller = self._active_controller()
         desired_soc, action_name, action_reason = decide_program_soc_action(
             result=effective_result,

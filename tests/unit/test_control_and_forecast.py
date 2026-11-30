@@ -19,6 +19,7 @@ from custom_components.solar_battery_manager.engine import (
     decide_program_soc_action,
     evaluate_schedule,
     plan_charge_window,
+    should_start_charge_at_idle_soc,
 )
 
 
@@ -168,6 +169,158 @@ class TestControlDecisionAndForecastError(unittest.TestCase):
         )
         self.assertEqual(soc, 60)
         self.assertEqual(action, "apply_target_soc")
+
+    def test_reaches_idle_soc_before_start_time_starts_target_charge_when_target_higher(self) -> None:
+        tz = ZoneInfo("Europe/Madrid")
+        schedule_cfg = TariffScheduleConfig()
+        # 01:00 inside window, recommended_start_at is hours later, current=20% == night_idle_soc
+        now_night = datetime(2026, 11, 26, 1, 0, tzinfo=tz)
+        sched = evaluate_schedule(now_night, schedule_cfg)
+        cfg = BatteryConfig(usable_battery_kwh=12.0, charge_efficiency=0.90, safety_margin_soc=5.0)
+        res = calculate_target_soc(
+            pv_forecast_kwh=10.0,
+            load_samples=_history(4.0),
+            config=cfg,
+            current_soc_pct=20.0,
+            target_night_date=sched.target_night_date,
+        )
+        plan = plan_charge_window(
+            result=res,
+            schedule_state=sched,
+            schedule_config=schedule_cfg,
+            charging_current_a=25.0,
+        )
+        self.assertFalse(plan.should_charge_now)
+        self.assertTrue(
+            should_start_charge_at_idle_soc(
+                result=res,
+                schedule_state=sched,
+                charge_plan=plan,
+                night_idle_soc=20.0,
+            )
+        )
+        soc, action, reason = decide_program_soc_action(
+            result=res,
+            schedule_state=sched,
+            charge_plan=plan,
+            night_idle_soc=20.0,
+            real_control_enabled=True,
+            charge_latched=True,
+        )
+        self.assertEqual(soc, 60)
+        self.assertEqual(action, "apply_target_soc")
+        self.assertIn("idle SOC", reason)
+
+        # Once battery rises to 21%, latch keeps target_soc=60% instead of oscillating back to 20%
+        res_21 = calculate_target_soc(
+            pv_forecast_kwh=10.0,
+            load_samples=_history(4.0),
+            config=cfg,
+            current_soc_pct=21.0,
+            target_night_date=sched.target_night_date,
+        )
+        plan_21 = plan_charge_window(
+            result=res_21,
+            schedule_state=sched,
+            schedule_config=schedule_cfg,
+            charging_current_a=25.0,
+        )
+        self.assertFalse(
+            should_start_charge_at_idle_soc(
+                result=res_21,
+                schedule_state=sched,
+                charge_plan=plan_21,
+                night_idle_soc=20.0,
+            )
+        )
+        soc_21, action_21, _ = decide_program_soc_action(
+            result=res_21,
+            schedule_state=sched,
+            charge_plan=plan_21,
+            night_idle_soc=20.0,
+            real_control_enabled=True,
+            charge_latched=True,
+        )
+        self.assertEqual(soc_21, 60)
+        self.assertEqual(action_21, "apply_target_soc")
+
+    def test_reaches_idle_soc_does_not_trigger_when_target_not_higher_or_outside_window(self) -> None:
+        tz = ZoneInfo("Europe/Madrid")
+        schedule_cfg = TariffScheduleConfig()
+        now_night = datetime(2026, 11, 26, 1, 0, tzinfo=tz)
+        sched_night = evaluate_schedule(now_night, schedule_cfg)
+        cfg = BatteryConfig(
+            usable_battery_kwh=12.0,
+            charge_efficiency=0.90,
+            safety_margin_soc=5.0,
+            min_operational_soc=15.0,
+        )
+        # Huge PV surplus -> target_soc_pct clamped to 15% (< night_idle_soc 20%)
+        res_low_target = calculate_target_soc(
+            pv_forecast_kwh=20.0,
+            load_samples=_history(4.0),
+            config=cfg,
+            current_soc_pct=20.0,
+            target_night_date=sched_night.target_night_date,
+        )
+        self.assertEqual(res_low_target.target_soc_pct, 15)
+        plan_low = plan_charge_window(
+            result=res_low_target,
+            schedule_state=sched_night,
+            schedule_config=schedule_cfg,
+            charging_current_a=25.0,
+        )
+        self.assertFalse(
+            should_start_charge_at_idle_soc(
+                result=res_low_target,
+                schedule_state=sched_night,
+                charge_plan=plan_low,
+                night_idle_soc=20.0,
+            )
+        )
+        soc, action, _ = decide_program_soc_action(
+            result=res_low_target,
+            schedule_state=sched_night,
+            charge_plan=plan_low,
+            night_idle_soc=20.0,
+            real_control_enabled=True,
+        )
+        self.assertEqual(soc, 20)
+        self.assertEqual(action, "wait_idle_soc")
+
+        # Outside tariff window at 20% with target=60% -> must restore idle SOC, not charge
+        now_day = datetime(2026, 11, 26, 10, 0, tzinfo=tz)
+        sched_day = evaluate_schedule(now_day, schedule_cfg)
+        res_day = calculate_target_soc(
+            pv_forecast_kwh=10.0,
+            load_samples=_history(4.0),
+            config=cfg,
+            current_soc_pct=20.0,
+            target_night_date=sched_day.target_night_date,
+        )
+        plan_day = plan_charge_window(
+            result=res_day,
+            schedule_state=sched_day,
+            schedule_config=schedule_cfg,
+            charging_current_a=25.0,
+        )
+        self.assertFalse(
+            should_start_charge_at_idle_soc(
+                result=res_day,
+                schedule_state=sched_day,
+                charge_plan=plan_day,
+                night_idle_soc=20.0,
+            )
+        )
+        soc_day, action_day, _ = decide_program_soc_action(
+            result=res_day,
+            schedule_state=sched_day,
+            charge_plan=plan_day,
+            night_idle_soc=20.0,
+            real_control_enabled=True,
+        )
+        self.assertEqual(soc_day, 20)
+        self.assertEqual(action_day, "restore_idle_soc")
 
     def test_forecast_error_calculation(self) -> None:
         err_kwh, err_pct = calculate_forecast_error(

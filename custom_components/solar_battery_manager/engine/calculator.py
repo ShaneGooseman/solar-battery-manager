@@ -360,6 +360,24 @@ def plan_charge_window(
     )
 
 
+def should_start_charge_at_idle_soc(
+    *,
+    result: CalculationResult,
+    schedule_state: ScheduleState,
+    charge_plan: ChargeSchedulePlan,
+    night_idle_soc: float,
+) -> bool:
+    """Return True when inside tariff window at/below idle SOC with a higher target."""
+    if not schedule_state.in_tariff_window:
+        return False
+    if not result.is_valid or result.target_soc_pct is None or result.current_soc_pct is None:
+        return False
+    if not charge_plan.is_valid:
+        return False
+    idle_soc = int(round(max(0.0, min(100.0, night_idle_soc))))
+    return float(result.current_soc_pct) <= float(idle_soc) and result.target_soc_pct > idle_soc
+
+
 def decide_program_soc_action(
     *,
     result: CalculationResult,
@@ -373,7 +391,9 @@ def decide_program_soc_action(
 
     When ``charge_latched`` is True inside the tariff window, the target SOC is
     held until window end to prevent chattering if actual charge power differs
-    from the estimated rate.
+    from the estimated rate. If the battery has already reached ``night_idle_soc``
+    and ``target_soc_pct`` is higher, charging starts immediately to avoid
+    micro-cycling at the idle floor.
     """
     idle_soc = int(round(max(0.0, min(100.0, night_idle_soc))))
 
@@ -398,15 +418,27 @@ def decide_program_soc_action(
             f"Charge plan invalid ({charge_plan.reason}); refusing to order grid charge.",
         )
 
-    if charge_plan.should_charge_now or charge_latched:
+    at_idle_floor = should_start_charge_at_idle_soc(
+        result=result,
+        schedule_state=schedule_state,
+        charge_plan=charge_plan,
+        night_idle_soc=night_idle_soc,
+    )
+
+    if charge_plan.should_charge_now or charge_latched or at_idle_floor:
+        if charge_plan.should_charge_now:
+            reason = "Charge start time reached inside tariff window."
+        elif at_idle_floor:
+            reason = (
+                "Battery reached night idle SOC inside tariff window; "
+                "starting target SOC charge to avoid idle oscillation."
+            )
+        else:
+            reason = "Charge latched until end of tariff window."
         return (
             result.target_soc_pct,
             "apply_target_soc" if real_control_enabled else "simulate_target_soc",
-            (
-                "Charge latched until end of tariff window."
-                if charge_latched and not charge_plan.should_charge_now
-                else "Charge start time reached inside tariff window."
-            ),
+            reason,
         )
 
     return (

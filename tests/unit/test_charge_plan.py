@@ -32,9 +32,9 @@ class TestChargePlan(unittest.TestCase):
         sched_state = evaluate_schedule(now, schedule_cfg)
 
         # surplus = 6.0 -> gain = 45% -> target = 60% (with margin 5%)
-        # current = 40% -> delta = 20% of 12 kWh = 2.4 kWh
-        # 25 A * 51.2 V = 1.28 kW -> 2.4 / 1.28 * 60 = 112.5 -> ceil 113 min + 15 min = 128 min
-        # 08:00 - 128 min = 05:52
+        # current = 40% -> delta = 20% of 12 kWh = 2.4 kWh net / 0.90 eff = 2.6667 kWh gross
+        # 25 A * 51.2 V = 1.28 kW -> 2.6667 / 1.28 * 60 = 125.000... -> ceil 126 min + 15 min = 141 min
+        # 08:00 - 141 min = 05:39
         cfg = BatteryConfig(usable_battery_kwh=12.0, charge_efficiency=0.90, safety_margin_soc=5.0)
         res = calculate_target_soc(
             pv_forecast_kwh=10.0,
@@ -53,11 +53,11 @@ class TestChargePlan(unittest.TestCase):
         )
         self.assertTrue(plan.is_valid)
         self.assertAlmostEqual(plan.charging_power_kw or 0.0, 1.28)
-        self.assertEqual(plan.estimated_duration_minutes, 128)
+        self.assertEqual(plan.estimated_duration_minutes, 141)
         self.assertEqual(plan.window_duration_minutes, 480)
         self.assertEqual(plan.max_reachable_soc_pct, 60.0)
         self.assertIsNone(plan.warning_message)
-        self.assertEqual(plan.recommended_start_at, datetime(2026, 11, 26, 5, 52, tzinfo=tz))
+        self.assertEqual(plan.recommended_start_at, datetime(2026, 11, 26, 5, 39, tzinfo=tz))
         self.assertTrue(plan.can_reach_target_in_window)
         self.assertFalse(plan.should_charge_now)
 
@@ -193,6 +193,58 @@ class TestChargePlan(unittest.TestCase):
             self.assertFalse(plan.is_valid)
             self.assertIsNone(plan.recommended_start_at)
             self.assertFalse(plan.should_charge_now)
+
+    def test_charge_efficiency_is_applied_to_duration_and_max_reachable_soc(self) -> None:
+        tz = ZoneInfo("Europe/Madrid")
+        schedule_cfg = TariffScheduleConfig()
+        now = datetime(2026, 12, 1, 1, 0, tzinfo=tz)
+        sched_state = evaluate_schedule(now, schedule_cfg)
+        # 15 kWh total, 80% efficiency, 35 A @ 51.2 V = 1.792 kW gross (1.4336 kW net).
+        # Target 83% from 20% -> 63% = 9.45 kWh net / 0.80 = 11.8125 kWh gross.
+        # 11.8125 / 1.792 * 60 = 395.51 -> ceil 396 min + 15 min = 411 min -> 01:09.
+        cfg = BatteryConfig(usable_battery_kwh=15.0, charge_efficiency=0.80, safety_margin_soc=20.0)
+        res = calculate_target_soc(
+            pv_forecast_kwh=11.0,
+            load_samples=_history(4.0),
+            config=cfg,
+            current_soc_pct=20.0,
+            target_night_date=sched_state.target_night_date,
+        )
+        self.assertEqual(res.target_soc_pct, 83)
+        plan = plan_charge_window(
+            result=res,
+            schedule_state=sched_state,
+            schedule_config=schedule_cfg,
+            charging_current_a=35.0,
+            nominal_voltage_v=51.2,
+            buffer_minutes=15,
+        )
+        self.assertTrue(plan.is_valid)
+        self.assertEqual(plan.estimated_duration_minutes, 411)
+        self.assertEqual(plan.recommended_start_at, datetime(2026, 12, 1, 1, 9, tzinfo=tz))
+        self.assertTrue(plan.can_reach_target_in_window)
+
+        # If efficiency drops to 60%, 465 min * (1.792 * 0.60) / 60 = 8.3328 kWh -> +55.6% -> 75.6% max
+        low_eff_cfg = BatteryConfig(
+            usable_battery_kwh=15.0, charge_efficiency=0.60, safety_margin_soc=20.0
+        )
+        res_low = calculate_target_soc(
+            pv_forecast_kwh=11.0,
+            load_samples=_history(4.0),
+            config=low_eff_cfg,
+            current_soc_pct=20.0,
+            target_night_date=sched_state.target_night_date,
+        )
+        plan_low = plan_charge_window(
+            result=res_low,
+            schedule_state=sched_state,
+            schedule_config=schedule_cfg,
+            charging_current_a=35.0,
+            nominal_voltage_v=51.2,
+            buffer_minutes=15,
+        )
+        self.assertFalse(plan_low.can_reach_target_in_window)
+        self.assertEqual(plan_low.max_reachable_soc_pct, 75.6)
 
 
 if __name__ == "__main__":

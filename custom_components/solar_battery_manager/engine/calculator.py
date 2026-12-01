@@ -305,8 +305,10 @@ def plan_charge_window(
             warning_message=None,
         )
 
+    efficiency = result.config_snapshot.effective_grid_efficiency
     net_energy_kwh = (delta_soc / 100.0) * result.config_snapshot.usable_battery_kwh
-    raw_minutes = (net_energy_kwh / charging_power_kw) * 60.0
+    gross_energy_kwh = net_energy_kwh / efficiency
+    raw_minutes = (gross_energy_kwh / charging_power_kw) * 60.0
     total_minutes = math.ceil(raw_minutes) + int(buffer_minutes)
 
     ideal_start = window_end_at - timedelta(minutes=total_minutes)
@@ -321,7 +323,7 @@ def plan_charge_window(
     )
 
     available_charge_minutes = max(0, window_duration_minutes - int(buffer_minutes))
-    max_energy_kwh = charging_power_kw * (available_charge_minutes / 60.0)
+    max_energy_kwh = charging_power_kw * efficiency * (available_charge_minutes / 60.0)
     max_delta_soc = (max_energy_kwh / result.config_snapshot.usable_battery_kwh) * 100.0
     max_reachable_soc_pct = min(
         float(result.target_soc_pct),

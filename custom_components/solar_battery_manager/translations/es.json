@@ -20,9 +20,9 @@
       },
       "parameters": {
         "title": "Parámetros de batería y horarios",
-        "description": "Configura la capacidad útil real (no asumir 15 kWh nominales), la ventana solar y la tarifa económica.",
+        "description": "Configura la capacidad total de la batería (referencia 0–100 % del BMS), la ventana solar y la tarifa económica.",
         "data": {
-          "usable_battery_kwh": "Capacidad útil de batería (kWh)",
+          "usable_battery_kwh": "Capacidad total de batería (kWh)",
           "charge_efficiency": "Eficiencia de carga (%)",
           "safety_margin_soc": "Margen de seguridad (% SOC)",
           "min_operational_soc": "SOC mínimo operativo (%)",
@@ -63,7 +63,7 @@
           "grid_charge_current_entity": "Corriente máxima de carga desde red (opcional)",
           "deye_program_soc_entity": "Entidad SOC del Programa 1 del Deye (opcional, para control real)",
           "sun_entity": "Entidad Sun (amanecer y atardecer automáticos)",
-          "usable_battery_kwh": "Capacidad útil de batería (kWh)",
+          "usable_battery_kwh": "Capacidad total de batería (kWh)",
           "charge_efficiency": "Eficiencia de carga (%)",
           "safety_margin_soc": "Margen de seguridad (% SOC)",
           "min_operational_soc": "SOC mínimo operativo (%)",

@@ -31,7 +31,7 @@ Esta guía explica paso a paso todos los parámetros de configuración de **Sola
 
 ![Parámetros de batería](images/03-parametros-bateria.png)
 
-- **Capacidad útil de batería (kWh)**: capacidad real utilizable de tu batería en `kWh`. Ajusta este valor según tu instalación (no asumas automáticamente la capacidad nominal si reservas parte del SOC).
+- **Capacidad total de batería (kWh)**: capacidad total real de tu batería en `kWh` (la referencia `0–100 %` que usa el BMS para calcular el SOC). El mínimo operativo se configura aparte.
 - **Eficiencia de carga (%)**: rendimiento estimado al almacenar excedente solar o cargar desde red (p. ej. `90–100 %`). Un valor más bajo hace el cálculo más conservador.
 - **Margen de seguridad (% SOC)**: puntos porcentuales extra que se suman al SOC objetivo para cubrir imprevistos de nubosidad o picos puntuales de consumo diurno (p. ej. `5–20 %`).
 - **SOC mínimo operativo (%)**: límite inferior de cálculo para el SOC objetivo. Nunca modifica las protecciones internas del BMS.

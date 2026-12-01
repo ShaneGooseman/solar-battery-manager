@@ -31,7 +31,7 @@ This step-by-step guide explains every configuration option of **Solar Battery M
 
 ![Battery parameters](images/03-parametros-bateria.png)
 
-- **Usable battery capacity (kWh)**: real usable battery capacity in `kWh`.
+- **Total battery capacity (kWh)**: real total battery capacity in `kWh` (the `0–100%` reference used by the BMS for SOC). The minimum operational floor is configured separately.
 - **Charge efficiency (%)**: estimated charging efficiency (e.g. `90–100%`). Lower values make calculations more conservative.
 - **Safety margin (% SOC)**: extra percentage points added to target SOC to buffer cloud variability or daytime load spikes (e.g. `5–20%`).
 - **Minimum operational SOC (%)**: lower calculation bound for target SOC (never modifies BMS protection limits).

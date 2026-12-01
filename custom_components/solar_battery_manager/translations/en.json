@@ -20,9 +20,9 @@
       },
       "parameters": {
         "title": "Battery & Schedule Parameters",
-        "description": "Configure usable battery capacity (do not assume nominal 15 kWh), estimation window, and tariff schedule.",
+        "description": "Configure total battery capacity (the 0–100% BMS reference), estimation window, and tariff schedule.",
         "data": {
-          "usable_battery_kwh": "Usable battery capacity (kWh)",
+          "usable_battery_kwh": "Total battery capacity (kWh)",
           "charge_efficiency": "Charge efficiency (%)",
           "safety_margin_soc": "Safety margin (% SOC)",
           "min_operational_soc": "Minimum operational SOC (%)",
@@ -63,7 +63,7 @@
           "grid_charge_current_entity": "Max grid charging current entity (optional)",
           "deye_program_soc_entity": "Deye Program 1 SOC target entity (optional, for opt-in control)",
           "sun_entity": "Sun entity (automatic sunrise/sunset window)",
-          "usable_battery_kwh": "Usable battery capacity (kWh)",
+          "usable_battery_kwh": "Total battery capacity (kWh)",
           "charge_efficiency": "Charge efficiency (%)",
           "safety_margin_soc": "Safety margin (% SOC)",
           "min_operational_soc": "Minimum operational SOC (%)",

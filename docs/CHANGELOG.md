@@ -2,6 +2,10 @@
 
 Todos los cambios relevantes de **Solar Battery Manager** se documentan en este archivo.
 
+## [0.2.14] — 2026-12-01
+- **Aplicar eficiencia de carga al planificador horario (`plan_charge_window`)**: incorpora `effective_grid_efficiency` tanto en la duración estimada / hora recomendada de inicio de carga como en `max_reachable_soc_pct`, evitando arranques tardíos cuando la eficiencia de carga es inferior al 100 %.
+- **Clarificar etiqueta de capacidad de batería**: renombra `Capacidad útil de batería (kWh)` / `Usable battery capacity (kWh)` a `Capacidad total de batería (kWh)` / `Total battery capacity (kWh)` en formularios y manuales para reflejar que corresponde a la referencia `0–100 %` del BMS.
+
 ## [0.2.13] — 2026-11-30
 - **Evitar oscilación en el mínimo nocturno (`night_idle_soc`)**: dentro de la ventana económica, si la batería alcanza o baja de `night_idle_soc` y el `target_soc_pct` calculado es superior, inicia inmediatamente la carga al `target_soc_pct` y activa el *latch* nocturno hasta el final de la ventana, evitando microciclos repetidos entre el mínimo y su histéresis antes de la hora recomendada de inicio.
 

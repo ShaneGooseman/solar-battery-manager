@@ -13,7 +13,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfEnergy
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import EventStateChangedData, async_track_state_change_event
+from homeassistant.helpers.event import (
+    EventStateChangedData,
+    async_track_point_in_time,
+    async_track_state_change_event,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -75,7 +79,9 @@ from .engine.calculator import (
     calculate_target_soc,
     check_state_freshness,
     decide_program_soc_action,
+    next_scheduled_refresh_at,
     plan_charge_window,
+    should_resync_program_soc,
     should_start_charge_at_idle_soc,
 )
 from .engine.models import (
@@ -193,6 +199,13 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self._last_audit_error_key: str | None = None
         self._last_insufficient_power_warning: str | None = None
         self._unsub_recovery: CALLBACK_TYPE | None = None
+        self._unsub_scheduled_refresh: CALLBACK_TYPE | None = None
+        self._scheduled_refresh_at: datetime | None = None
+        self._unsub_deye_soc_watch: CALLBACK_TYPE | None = None
+        self._watched_deye_entity: str | None = None
+        self._expected_program_soc: int | None = None
+        self._drift_retry_count: int = 0
+        self._last_drift_refresh_utc: datetime | None = None
 
         # Daily Recorder cache to avoid querying SQL every 5 minutes
         self._history_cache_key: tuple[Any, ...] | None = None
@@ -427,11 +440,140 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
             self._last_insufficient_power_warning = None
 
     @callback
-    def async_cleanup(self) -> None:
+    def _cleanup_recovery_listener(self) -> None:
         """Unsubscribe any pending source-entity recovery listener."""
         if self._unsub_recovery is not None:
             self._unsub_recovery()
             self._unsub_recovery = None
+
+    @callback
+    def _cleanup_scheduled_refresh(self) -> None:
+        """Unsubscribe any pending point-in-time schedule refresh."""
+        if self._unsub_scheduled_refresh is not None:
+            self._unsub_scheduled_refresh()
+            self._unsub_scheduled_refresh = None
+        self._scheduled_refresh_at = None
+
+    @callback
+    def _cleanup_deye_soc_watch(self) -> None:
+        """Unsubscribe any pending Deye Program SOC drift listener."""
+        if self._unsub_deye_soc_watch is not None:
+            self._unsub_deye_soc_watch()
+            self._unsub_deye_soc_watch = None
+        self._watched_deye_entity = None
+
+    @callback
+    def async_cleanup(self) -> None:
+        """Unsubscribe any pending listeners and timers."""
+        self._cleanup_recovery_listener()
+        self._cleanup_scheduled_refresh()
+        self._cleanup_deye_soc_watch()
+
+    @callback
+    def _handle_deye_soc_changed(self, event: Event[EventStateChangedData]) -> None:
+        """Trigger immediate re-sync if the inverter's Program SOC drifts from target."""
+        if not self._real_control_enabled or self._expected_program_soc is None:
+            return
+        new_state = event.data.get("new_state")
+        if new_state is None or new_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
+            return
+        try:
+            observed = float(new_state.state)
+        except (TypeError, ValueError):
+            return
+
+        if not should_resync_program_soc(
+            expected_soc_pct=self._expected_program_soc,
+            observed_soc_pct=observed,
+            real_control_enabled=self._real_control_enabled,
+        ):
+            self._drift_retry_count = 0
+            return
+
+        now_utc = datetime.now(timezone.utc)
+        if (
+            self._last_drift_refresh_utc is not None
+            and (now_utc - self._last_drift_refresh_utc) < timedelta(seconds=15)
+        ):
+            return
+
+        if self._drift_retry_count >= 3:
+            _LOGGER.warning(
+                "Deye entity %s reverted to %s%% (expected %s%%); max immediate retries reached, waiting for next scheduled poll.",
+                event.data.get("entity_id"),
+                observed,
+                self._expected_program_soc,
+            )
+            return
+
+        self._drift_retry_count += 1
+        self._last_drift_refresh_utc = now_utc
+        _LOGGER.warning(
+            "Deye entity %s changed to %s%% while expected SOC is %s%%; triggering immediate re-sync (attempt %d/3).",
+            event.data.get("entity_id"),
+            observed,
+            self._expected_program_soc,
+            self._drift_retry_count,
+        )
+        self.hass.async_create_task(self.async_request_refresh())
+
+    def _sync_deye_soc_watch(self, *, real_control: bool, entity_id: str | None) -> None:
+        """Watch Deye Program SOC entity for unexpected inverter/Solarman reverts."""
+        if not real_control or not entity_id:
+            self._cleanup_deye_soc_watch()
+            self._expected_program_soc = None
+            self._drift_retry_count = 0
+            return
+
+        if self._watched_deye_entity == entity_id and self._unsub_deye_soc_watch is not None:
+            return
+
+        self._cleanup_deye_soc_watch()
+        self._watched_deye_entity = entity_id
+        self._unsub_deye_soc_watch = async_track_state_change_event(
+            self.hass,
+            [entity_id],
+            self._handle_deye_soc_changed,
+        )
+
+    @callback
+    def _handle_scheduled_refresh(self, _now: datetime) -> None:
+        """Trigger an immediate refresh when a scheduled charge/window boundary arrives."""
+        self._unsub_scheduled_refresh = None
+        self._scheduled_refresh_at = None
+        self.hass.async_create_task(self.async_request_refresh())
+
+    def _sync_scheduled_refresh(
+        self,
+        *,
+        schedule_state: ScheduleState,
+        charge_plan: ChargeSchedulePlan,
+        charge_latched: bool,
+    ) -> None:
+        """Schedule or update a point-in-time refresh for the next charge/window boundary."""
+        target_local = next_scheduled_refresh_at(
+            schedule_state=schedule_state,
+            charge_plan=charge_plan,
+            charge_latched=charge_latched,
+        )
+        if target_local is None:
+            self._cleanup_scheduled_refresh()
+            return
+
+        target_utc = target_local.astimezone(timezone.utc)
+        if (
+            self._scheduled_refresh_at == target_utc
+            and self._unsub_scheduled_refresh is not None
+        ):
+            return
+
+        self._cleanup_scheduled_refresh()
+        self._scheduled_refresh_at = target_utc
+        self._unsub_scheduled_refresh = async_track_point_in_time(
+            self.hass,
+            self._handle_scheduled_refresh,
+            target_utc,
+        )
 
     @callback
     def _handle_source_entity_recovered(self, event: Event[EventStateChangedData]) -> None:
@@ -439,13 +581,13 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
         new_state = event.data.get("new_state")
         if new_state is None or new_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
             return
-        self.async_cleanup()
+        self._cleanup_recovery_listener()
         self.hass.async_create_task(self.async_request_refresh())
 
     def _sync_source_recovery_listener(self, is_valid: bool) -> None:
         """Listen once for source entity recovery whenever calculation is invalid."""
         if is_valid:
-            self.async_cleanup()
+            self._cleanup_recovery_listener()
             return
         if self._unsub_recovery is not None:
             return
@@ -925,6 +1067,11 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
             schedule_state.in_tariff_window
             and self._latched_night_date == night_key
         )
+        self._sync_scheduled_refresh(
+            schedule_state=schedule_state,
+            charge_plan=charge_plan,
+            charge_latched=charge_latched,
+        )
 
         controller = self._active_controller()
         desired_soc, action_name, action_reason = decide_program_soc_action(
@@ -934,6 +1081,14 @@ class SolarBatteryCoordinator(DataUpdateCoordinator[CoordinatorData]):
             night_idle_soc=night_idle_soc,
             real_control_enabled=not controller.is_simulation,
             charge_latched=charge_latched,
+        )
+        if not controller.is_simulation and desired_soc != self._expected_program_soc:
+            self._drift_retry_count = 0
+        self._expected_program_soc = desired_soc if not controller.is_simulation else None
+        deye_entity = self._cfg(CONF_DEYE_PROGRAM_SOC_ENTITY)
+        self._sync_deye_soc_watch(
+            real_control=not controller.is_simulation,
+            entity_id=str(deye_entity) if deye_entity else None,
         )
         try:
             last_action = await controller.async_apply_program_soc(

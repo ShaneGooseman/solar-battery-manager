@@ -19,6 +19,7 @@ from custom_components.solar_battery_manager.engine import (
     decide_program_soc_action,
     evaluate_schedule,
     plan_charge_window,
+    should_resync_program_soc,
     should_start_charge_at_idle_soc,
 )
 
@@ -377,6 +378,36 @@ class TestControlDecisionAndForecastError(unittest.TestCase):
         )
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(VERSION, manifest["version"])
+
+    def test_should_resync_program_soc_detects_unexpected_revert(self) -> None:
+        self.assertTrue(
+            should_resync_program_soc(
+                expected_soc_pct=97,
+                observed_soc_pct=20.0,
+                real_control_enabled=True,
+            )
+        )
+        self.assertFalse(
+            should_resync_program_soc(
+                expected_soc_pct=97,
+                observed_soc_pct=97.0,
+                real_control_enabled=True,
+            )
+        )
+        self.assertFalse(
+            should_resync_program_soc(
+                expected_soc_pct=97,
+                observed_soc_pct=20.0,
+                real_control_enabled=False,
+            )
+        )
+        self.assertFalse(
+            should_resync_program_soc(
+                expected_soc_pct=None,
+                observed_soc_pct=20.0,
+                real_control_enabled=True,
+            )
+        )
 
 
 if __name__ == "__main__":

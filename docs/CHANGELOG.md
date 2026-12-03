@@ -2,6 +2,11 @@
 
 Todos los cambios relevantes de **Solar Battery Manager** se documentan en este archivo.
 
+## [0.2.15] — 2026-12-03
+- **Temporizador puntual de inicio y fin de carga (`async_track_point_in_time`)**: añade `next_scheduled_refresh_at` y programa un refresco exacto (+1 s de margen) al alcanzar `recommended_start_at` y `window_end_at`, evitando esperar hasta 5 minutos al siguiente sondeo periódico para iniciar la carga o restaurar el SOC nocturno.
+- **Detección y re-sincronización de deriva en `Program 1 SOC`**: añade `should_resync_program_soc` y escucha cambios de estado de la entidad configurada del Deye cuando el control real está activado; si Solarman/el inversor revierte el valor respecto al objetivo esperado (p. ej. tras una escritura optimista no consolidada), dispara una re-sincronización inmediata (con enfriamiento de 15 s y máximo 3 reintentos inmediatos).
+- **Pruebas unitarias**: añade casos para `next_scheduled_refresh_at` en `test_charge_plan.py` y `should_resync_program_soc` en `test_control_and_forecast.py`.
+
 ## [0.2.14] — 2026-12-01
 - **Aplicar eficiencia de carga al planificador horario (`plan_charge_window`)**: incorpora `effective_grid_efficiency` tanto en la duración estimada / hora recomendada de inicio de carga como en `max_reachable_soc_pct`, evitando arranques tardíos cuando la eficiencia de carga es inferior al 100 %.
 - **Clarificar etiqueta de capacidad de batería**: renombra `Capacidad útil de batería (kWh)` / `Usable battery capacity (kWh)` a `Capacidad total de batería (kWh)` / `Total battery capacity (kWh)` en formularios y manuales para reflejar que corresponde a la referencia `0–100 %` del BMS.

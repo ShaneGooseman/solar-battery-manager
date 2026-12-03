@@ -100,7 +100,7 @@ With `11.91 kWh` PV forecast, `5.10 kWh` daytime load, `12.0 kWh` usable capacit
 - **Freshness checks (`last_reported`)**: if PV forecast is older than `36h` or SOC older than `60m`, calculation turns invalid and **refuses to order charge** (`fail_safe_hold`). Static settings like max charge current do not expire.
 - **Explicit units**: the config flow requires `kWh`/`Wh` for energy, `%` for the SOC sensor, and—when present—`%` for Program SOC and `A` for max current; the coordinator enforces `kWh`/`Wh` on energy sensors and fails safely if missing.
 - **Fault isolation**: a temporary `recorder` or service-call error does not crash the coordinator or block turning off `Real inverter control`.
-- **Write verification & audit**: in real control mode, polls up to `5s × 2 attempts` to verify the HA entity state; persists the last 20 real state changes/errors in `Store` and emits **Logbook** entries only when an actual change or failure occurs.
+- **Write verification, drift re-sync & audit**: in real control mode, polls up to `5s × 2 attempts` to verify the HA entity state; schedules an exact point-in-time refresh at `recommended_start_at` and `window_end_at` (without waiting for the 5-minute poll), watches for unexpected `Program 1 SOC` reverts (e.g. after Solarman optimistic writes) to re-sync immediately (up to 3 retries with 15s cooldown), persists the last 20 real state changes/errors in `Store`, and emits **Logbook** entries only when an actual change or failure occurs.
 - **Switch-off behavior**: disables real control immediately and restores night idle SOC (`20%`) on a best-effort basis before returning to simulation.
 
 ---

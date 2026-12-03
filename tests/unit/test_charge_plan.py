@@ -12,6 +12,7 @@ from custom_components.solar_battery_manager.engine import (
     TariffScheduleConfig,
     calculate_target_soc,
     evaluate_schedule,
+    next_scheduled_refresh_at,
     plan_charge_window,
 )
 
@@ -245,6 +246,70 @@ class TestChargePlan(unittest.TestCase):
         )
         self.assertFalse(plan_low.can_reach_target_in_window)
         self.assertEqual(plan_low.max_reachable_soc_pct, 75.6)
+
+    def test_next_scheduled_refresh_at_targets_start_and_window_end(self) -> None:
+        tz = ZoneInfo("Europe/Madrid")
+        schedule_cfg = TariffScheduleConfig()
+        cfg = BatteryConfig(usable_battery_kwh=12.0, charge_efficiency=0.90, safety_margin_soc=5.0)
+        res = calculate_target_soc(
+            pv_forecast_kwh=10.0,
+            load_samples=_history(4.0),
+            config=cfg,
+            current_soc_pct=40.0,
+            target_night_date=date(2026, 11, 26),
+        )
+
+        # Before recommended_start_at (05:39) inside window -> schedules 05:39:01
+        now_before_start = datetime(2026, 11, 26, 5, 36, 51, tzinfo=tz)
+        sched_before = evaluate_schedule(now_before_start, schedule_cfg)
+        plan_before = plan_charge_window(
+            result=res,
+            schedule_state=sched_before,
+            schedule_config=schedule_cfg,
+            charging_current_a=25.0,
+        )
+        self.assertEqual(
+            next_scheduled_refresh_at(schedule_state=sched_before, charge_plan=plan_before),
+            datetime(2026, 11, 26, 5, 39, 1, tzinfo=tz),
+        )
+
+        # Once start time is reached -> schedules window_end_at + 1s (08:00:01)
+        now_at_start = datetime(2026, 11, 26, 5, 39, 1, tzinfo=tz)
+        sched_at_start = evaluate_schedule(now_at_start, schedule_cfg)
+        plan_at_start = plan_charge_window(
+            result=res,
+            schedule_state=sched_at_start,
+            schedule_config=schedule_cfg,
+            charging_current_a=25.0,
+        )
+        self.assertTrue(plan_at_start.should_charge_now)
+        self.assertEqual(
+            next_scheduled_refresh_at(schedule_state=sched_at_start, charge_plan=plan_at_start),
+            datetime(2026, 11, 26, 8, 0, 1, tzinfo=tz),
+        )
+
+        # When already latched before recommended_start_at -> schedules window_end_at + 1s
+        self.assertEqual(
+            next_scheduled_refresh_at(
+                schedule_state=sched_before,
+                charge_plan=plan_before,
+                charge_latched=True,
+            ),
+            datetime(2026, 11, 26, 8, 0, 1, tzinfo=tz),
+        )
+
+        # Outside window with invalid plan -> None
+        now_day = datetime(2026, 11, 26, 12, 0, tzinfo=tz)
+        sched_day = evaluate_schedule(now_day, schedule_cfg)
+        invalid_plan = plan_charge_window(
+            result=res,
+            schedule_state=sched_day,
+            schedule_config=schedule_cfg,
+            charging_current_a=0.0,
+        )
+        self.assertIsNone(
+            next_scheduled_refresh_at(schedule_state=sched_day, charge_plan=invalid_plan)
+        )
 
 
 if __name__ == "__main__":

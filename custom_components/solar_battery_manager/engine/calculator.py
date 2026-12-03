@@ -450,6 +450,55 @@ def decide_program_soc_action(
     )
 
 
+def next_scheduled_refresh_at(
+    *,
+    schedule_state: ScheduleState,
+    charge_plan: ChargeSchedulePlan,
+    charge_latched: bool = False,
+) -> datetime | None:
+    """Return the next boundary when the coordinator must refresh promptly.
+
+    Schedules a 1-second margin past ``recommended_start_at`` (when waiting to
+    start charging) or ``window_end_at`` (when inside the tariff window) so
+    inverter control runs on time instead of waiting up to a full scan interval.
+    """
+    now_local = schedule_state.now_local
+
+    if (
+        charge_plan.is_valid
+        and not charge_plan.should_charge_now
+        and not charge_latched
+        and charge_plan.recommended_start_at is not None
+        and charge_plan.window_end_at is not None
+        and charge_plan.recommended_start_at < charge_plan.window_end_at
+        and charge_plan.recommended_start_at > now_local
+    ):
+        return charge_plan.recommended_start_at + timedelta(seconds=1)
+
+    if (
+        schedule_state.in_tariff_window
+        and charge_plan.window_end_at is not None
+        and charge_plan.window_end_at > now_local
+    ):
+        return charge_plan.window_end_at + timedelta(seconds=1)
+
+    return None
+
+
+def should_resync_program_soc(
+    *,
+    expected_soc_pct: int | None,
+    observed_soc_pct: float | None,
+    real_control_enabled: bool,
+) -> bool:
+    """Return True when the inverter's Program SOC drifted from the expected target."""
+    if not real_control_enabled or expected_soc_pct is None or observed_soc_pct is None:
+        return False
+    if isinstance(observed_soc_pct, bool) or not math.isfinite(observed_soc_pct):
+        return False
+    return abs(float(observed_soc_pct) - float(expected_soc_pct)) >= 0.5
+
+
 def check_state_freshness(
     *,
     last_reported: datetime | None,
